@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HANDOFF_STORAGE_KEY,HANDOFF_WINDOW_MS,validAppHandoff,loadAppHandoff,saveAppHandoff,appOpenUrl,analyticsAttribution } from '../dist/app-handoff.mjs';
+import { HANDOFF_STORAGE_KEY,HANDOFF_WINDOW_MS,validAppHandoff,loadAppHandoff,saveAppHandoff,appOpenUrl,oneLinkUrl,analyticsAttribution } from '../dist/app-handoff.mjs';
 
 const now=Date.now(),token='7e3fb20b-4cdb-47cc-936d-99d65f608138';
 const record={version:1,token,expiresAt:now+HANDOFF_WINDOW_MS};
@@ -43,4 +43,27 @@ test('attribution honors analytics opt-out and permits only validated numeric ID
   assert.equal(analyticsAttribution({allowed:true}),null);
   assert.deepEqual(analyticsAttribution({allowed:true,clientId:'123',yclid:'9876543210987654321'}),{analyticsAllowed:true,clientId:'123',yclid:'9876543210987654321'});
   assert.deepEqual(analyticsAttribution({allowed:true,clientId:'invalid',yclid:'456'}),{analyticsAllowed:true,yclid:'456'});
+});
+
+test('OneLink carries the persisted UUID and isolates QA without leaking browser IDs or answers',()=>{
+  const saved=storage();saveAppHandoff(saved,record,now);
+  const params=new URLSearchParams({utm_source:'qa',utm_medium:'verification',utm_campaign:'qa_testflight & ios',utm_content:'banner 1',yclid:'123456789',clientId:'987654321',income:'4000'});
+  const url=new URL(oneLinkUrl(loadAppHandoff(saved,now+1000),params,now+1000));
+  assert.equal(url.origin,'https://weeklyfinances.onelink.me');
+  assert.equal(url.pathname,'/sBVz');
+  assert.equal(url.searchParams.get('pid'),'wf_qa');
+  assert.equal(url.searchParams.get('c'),'qa_testflight & ios');
+  assert.equal(url.searchParams.get('deep_link_value'),'weekly_finances_quiz');
+  assert.equal(url.searchParams.get('deep_link_sub1'),token);
+  assert.equal(url.searchParams.get('af_ad'),'banner 1');
+  for(const name of ['yclid','clientId','income','token'])assert.equal(url.searchParams.has(name),false);
+  assert.equal(oneLinkUrl({...record,expiresAt:now},params,now),null);
+  assert.equal(oneLinkUrl(null,params,now),null);
+});
+
+test('paid and direct OneLink sources are distinct and never use an integrated partner pid',()=>{
+  const paid=new URL(oneLinkUrl(record,new URLSearchParams({utm_source:'yandex',utm_medium:'cpc',utm_campaign:'paid_us'}),now));
+  assert.equal(paid.searchParams.get('pid'),'wf_web_yandex');
+  assert.equal(paid.searchParams.get('c'),'paid_us');
+  assert.equal(new URL(oneLinkUrl(record,undefined,now)).searchParams.get('pid'),'wf_web');
 });

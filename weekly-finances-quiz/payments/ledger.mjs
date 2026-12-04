@@ -1,6 +1,12 @@
 import { uuid } from './apple.mjs';
 export const ATTRIBUTION_WINDOW_MS=21*86400000;
 
+export function conversionTable(environment='Production') {
+  if(environment==='Production')return 'payment_conversions';
+  if(environment==='Sandbox')return 'sandbox_payment_conversions';
+  throw new Error('Unsupported payment environment');
+}
+
 export function validAttribution(data) {
   return data&&typeof data==='object'&&!Array.isArray(data)&&
     Object.keys(data).every(k=>['analyticsAllowed','clientId','yclid'].includes(k))&&data.analyticsAllowed===true&&
@@ -29,15 +35,16 @@ export async function recordNotification(db,n,t,environment,now=Date.now()) {
   await queueFirstPayments(db,now);
 }
 
-export async function queueFirstPayments(db,now=Date.now()) {
+export async function queueFirstPayments(db,now=Date.now(),environment='Production') {
+  const table=conversionTable(environment);
   // Unmatched purchases are retained in the ledger, never guessed or assigned
   // to the most recent quiz visitor. Unknown pre-integration renewals are excluded.
-  await db.prepare(`INSERT OR IGNORE INTO payment_conversions
+  await db.prepare(`INSERT OR IGNORE INTO ${table}
     (subject_key,app_account_token,transaction_id,purchase_date,price_milliunits,currency,updated_at)
     SELECT CASE WHEN t.app_transaction_id IS NOT NULL THEN 'apple:'||t.app_transaction_id ELSE 'anon:'||t.app_account_token END,
       t.app_account_token,t.transaction_id,t.purchase_date,t.price_milliunits,t.currency,?
     FROM apple_transactions t JOIN payment_attribution a ON a.app_account_token=t.app_account_token
-    WHERE t.environment='Production' AND t.revoked=0 AND t.price_milliunits>0 AND t.currency IS NOT NULL
+    WHERE t.environment=? AND t.revoked=0 AND t.price_milliunits>0 AND t.currency IS NOT NULL
       AND a.created_at<=t.purchase_date AND a.expires_at>=? AND a.expires_at>=t.purchase_date AND t.purchase_date<=?
       AND (t.initial_paid=1 OR (t.renewal=1 AND EXISTS (
         SELECT 1 FROM apple_transactions z WHERE z.environment=t.environment
@@ -46,15 +53,16 @@ export async function queueFirstPayments(db,now=Date.now()) {
         AND (p.app_account_token=t.app_account_token OR p.original_transaction_id=t.original_transaction_id
           OR (t.app_transaction_id IS NOT NULL AND p.app_transaction_id=t.app_transaction_id))
         AND (p.purchase_date<t.purchase_date OR (p.purchase_date=t.purchase_date AND p.transaction_id<t.transaction_id)))
-    ORDER BY t.purchase_date,t.transaction_id`).bind(now,now,now).run();
-  await db.prepare(`UPDATE payment_conversions SET state='revoked',updated_at=? WHERE state='pending' AND transaction_id IN
-    (SELECT transaction_id FROM apple_transactions WHERE environment='Production' AND revoked=1)`).bind(now).run();
+    ORDER BY t.purchase_date,t.transaction_id`).bind(now,environment,now,now).run();
+  await db.prepare(`UPDATE ${table} SET state='revoked',updated_at=? WHERE state='pending' AND transaction_id IN
+    (SELECT transaction_id FROM apple_transactions WHERE environment=? AND revoked=1)`).bind(now,environment).run();
 }
 
-export async function claimConversion(db,now) {
+export async function claimConversion(db,now,environment='Production') {
+  const table=conversionTable(environment);
   // One atomic UPDATE serializes concurrent cron/request dispatchers.
-  return db.prepare(`UPDATE payment_conversions SET state='sending',updated_at=?,attempts=attempts+1
-    WHERE subject_key=(SELECT c.subject_key FROM payment_conversions c JOIN payment_attribution a USING(app_account_token)
+  return db.prepare(`UPDATE ${table} SET state='sending',updated_at=?,attempts=attempts+1
+    WHERE subject_key=(SELECT c.subject_key FROM ${table} c JOIN payment_attribution a USING(app_account_token)
       WHERE c.state='pending' AND a.expires_at>=? ORDER BY c.purchase_date LIMIT 1) AND state='pending' RETURNING *`).bind(now,now).first();
 }
 

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { Miniflare } from 'miniflare';
 import { APPLE_BUNDLE_ID,normalizeTransaction,verifyApple } from '../payments/apple.mjs';
 import { createAttribution,recordNotification,validAttribution } from '../payments/ledger.mjs';
-import { flushPayments,conversionCsv } from '../payments/metrica.mjs';
+import { flushPayments,conversionCsv,SANDBOX_PAYMENT_GOAL } from '../payments/metrica.mjs';
 import { appleNotification } from '../payments/handler.mjs';
 import { createHandler } from '../worker-handler.mjs';
 import { ATTRIBUTION_WINDOW_MS } from '../payments/ledger.mjs';
@@ -107,6 +107,36 @@ test('ambiguous upload response is not retried and disabled export performs no n
   await flushPayments({...env,PAYMENT_EXPORT_ENABLED:'0'},{fetcher,now});assert.equal(calls,0);
   await flushPayments(env,{fetcher,now});await flushPayments(env,{fetcher,now});assert.equal(calls,1);
   assert.equal((await db.prepare('SELECT state FROM payment_conversions').first()).state,'uncertain');
+}));
+
+test('TestFlight export uses a separate goal without revenue and cannot consume the production conversion',()=>fixture(async db=>{
+  const appAccountToken=await linked(db);
+  await save(db,notification(),{...base,environment:'Sandbox',appAccountToken});
+  await save(db,notification(),{...base,appAccountToken});
+  const env={PAYMENTS_DB:db,PAYMENT_EXPORT_ENABLED:'1',METRICA_OAUTH_TOKEN:'test-only-not-a-real-token',METRICA_COUNTER_ID:'123'};
+  const files=[];
+  const fetcher=async(url,options)=>{
+    files.push(await options.body.get('file').text());
+    return Response.json({uploading:{id:200+files.length,status:'UPLOADED'}});
+  };
+  await flushPayments(env,{fetcher,now,environment:'Sandbox'});
+  assert.equal(files.length,0);assert.equal(await count(db,'sandbox_payment_conversions'),0);
+  await flushPayments({...env,SANDBOX_METRICA_EXPORT_ENABLED:'1'},{fetcher,now,environment:'Sandbox'});
+  assert.match(files[0],new RegExp(`,${SANDBOX_PAYMENT_GOAL},`));
+  assert.doesNotMatch(files[0],/Price|Currency|1\.99|,app_first_payment,/);
+  await flushPayments(env,{fetcher,now});
+  assert.match(files[1],/,app_first_payment,\d+,1\.99,USD/);
+  assert.equal((await db.prepare('SELECT state FROM sandbox_payment_conversions').first()).state,'uploaded');
+  assert.equal((await db.prepare('SELECT state FROM payment_conversions').first()).state,'uploaded');
+}));
+
+test('a rejected OAuth token preserves a conversion for delivery after authorization is repaired',()=>fixture(async db=>{
+  const appAccountToken=await linked(db);await save(db,notification(),{...base,appAccountToken});
+  const env={PAYMENTS_DB:db,PAYMENT_EXPORT_ENABLED:'1',METRICA_OAUTH_TOKEN:'test-only-not-a-real-token',METRICA_COUNTER_ID:'123'};
+  await flushPayments(env,{fetcher:async()=>new Response('',{status:401}),now});
+  assert.equal((await db.prepare('SELECT state FROM payment_conversions').first()).state,'pending');
+  await flushPayments(env,{fetcher:async()=>Response.json({uploading:{id:300}}),now:now+1000});
+  assert.equal((await db.prepare('SELECT state FROM payment_conversions').first()).state,'uploaded');
 }));
 test('Apple endpoint rejects forged, oversized and malformed requests without recording data',()=>fixture(async db=>{
   const env={PAYMENTS_DB:db};const req=body=>new Request('https://quiz.example/api/apple/notifications/production',{method:'POST',headers:{'Content-Type':'application/json'},body});

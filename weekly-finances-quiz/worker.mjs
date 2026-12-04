@@ -9,5 +9,10 @@ export default { async fetch(request,env) {
     return Response.json({ok:false,error:'Temporarily unavailable. Please try again.'},{status:503,headers:{'Cache-Control':'no-store'}});
   }
 }, async scheduled(controller,env,ctx) {
-  ctx.waitUntil(flushPayments(env).catch(()=>console.error(JSON.stringify({event:'payment_export_failed'}))));
+  ctx.waitUntil(Promise.all(['Production','Sandbox'].map(async environment=>{
+    try {
+      const result=await flushPayments(env,{environment});
+      console.log(JSON.stringify({event:'payment_export_summary',environment,...result}));
+    }catch{console.error(JSON.stringify({event:'payment_export_failed',environment}));}
+  })));
 } };

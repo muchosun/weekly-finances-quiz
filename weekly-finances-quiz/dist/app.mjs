@@ -1,6 +1,6 @@
 import { questions, markets, makePlan, storeUrl, campaignUrlForVisit } from './quiz-model.mjs';
 import { interludes, facts, survey, afterQuestion, beforeQuestion, budgetSnapshot } from './interlude-model.mjs';
-import { validAppHandoff, loadAppHandoff, saveAppHandoff, clearAppHandoff, appOpenUrl, analyticsAttribution } from './app-handoff.mjs';
+import { validAppHandoff, loadAppHandoff, saveAppHandoff, clearAppHandoff, appOpenUrl, oneLinkUrl, analyticsAttribution } from './app-handoff.mjs';
 
 const paths = {
   arrow:'M4 12h16m-6-6 6 6-6 6', back:'M20 12H4m6-6-6 6 6 6', check:'m5 12 4 4L19 6',
@@ -79,14 +79,18 @@ async function completionAttribution() {
   return analyticsAttribution({allowed:analyticsEnabled,clientId,yclid:campaign.yclid});
 }
 
+function installUrl() {
+  return oneLinkUrl(appHandoff, params) || storeUrl(market,campaignUrlForVisit(params,config.appStoreCampaignUrl));
+}
+
 function appOpenPanel(resume=false) {
   const href=appOpenUrl(appHandoff);
   if(!href)return '';
-  return `<div class="app-handoff"><h3>${resume?'Installed the app?':'After installing'}</h3><p>Keep this tab open. After installing Weekly Finances, return here and tap the button below.</p><a class="${resume?'primary':'secondary'} app-open-link" id="app-open-link" href="${href}" rel="noreferrer">Open Weekly Finances ${icon('arrow')}</a><p class="price-note" id="app-open-status" aria-live="polite">Your quiz answers stay here. Set up your plan in the app.</p></div>`;
+  return `<div class="app-handoff"><h3>${resume?'Installed the app?':'Need to open the app?'}</h3><p>If the app does not open after installation, return here and tap below.</p><a class="${resume?'primary':'secondary'} app-open-link" id="app-open-link" href="${href}" rel="noreferrer">Open Weekly Finances ${icon('arrow')}</a><p class="price-note" id="app-open-status" aria-live="polite">Your quiz answers stay here. Set up your plan in the app.</p></div>`;
 }
 
 function resumeMarkup() {
-  return `<section class="resume-layout fade-in"><div class="store-card"><div class="store-brand"><img src="/assets/app-icon.webp" alt=""><div><b>Weekly Finances</b><small>Weekly money planning for iPhone</small></div></div><span class="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h1>Continue on your iPhone.</h1><p>You can open Weekly Finances without taking the quiz again.</p>${appOpenPanel(true)}<a class="secondary resume-install-link" id="app-store-link" href="${storeUrl(market,campaignUrlForVisit(params,config.appStoreCampaignUrl))}" target="_blank" rel="noopener noreferrer">${apple}Install from the App Store</a><p class="price-note">Free to download · Optional Premium subscription.</p><button class="text-button" id="start-again">Start a new plan</button></div></section>`;
+  return `<section class="resume-layout fade-in"><div class="store-card"><div class="store-brand"><img src="/assets/app-icon.webp" alt=""><div><b>Weekly Finances</b><small>Weekly money planning for iPhone</small></div></div><span class="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h1>Continue on your iPhone.</h1><p>You can open Weekly Finances without taking the quiz again.</p>${appOpenPanel(true)}<a class="secondary resume-install-link" id="app-store-link" href="${installUrl()}" rel="noopener noreferrer">${apple}Install from the App Store</a><p class="price-note">Free to download · Optional Premium subscription.</p><button class="text-button" id="start-again">Start a new plan</button></div></section>`;
 }
 
 function bindAppOpenLink() {
@@ -110,7 +114,7 @@ function syncAppInstallBanner() {
   banner.hidden=!show;
   document.body.classList.toggle('has-app-install-banner',show);
   if(show){
-    $('#app-install-link').href=storeUrl(market,campaignUrlForVisit(params,config.appStoreCampaignUrl));
+    $('#app-install-link').href=installUrl();
     document.body.style.setProperty('--app-install-height',`${banner.getBoundingClientRect().height}px`);
   }
 }
@@ -241,7 +245,7 @@ function resultMarkup() {
   const estimate = plan.estimate;
   const negative = estimate?.weekly < 0;
   const amountPanel = estimate ? `<div class="estimate-card"><span class="eyebrow">${negative?'A GAP TO PLAN AROUND':'YOUR ILLUSTRATIVE WEEKLY ROOM'}</span><div class="estimate-amount">${formatMoney(Math.abs(estimate.weekly))}<small> / week</small></div><p>${negative?'Your planned monthly costs and savings exceed the income you entered. Review commitments before setting a spending target.':`After the monthly bills and savings you entered. This does not account for payment timing or costs you have not included.`}</p><p style="margin-top:10px">(${formatMoney(answers.numbers.income)} − ${formatMoney(answers.numbers.essentials)} − ${formatMoney(answers.numbers.savings)}) × 12 ÷ 52. Monthly averages, not a cash-flow forecast.</p></div>` : `<div class="estimate-card"><span class="eyebrow">YOUR STARTING POINT</span><div class="estimate-amount" style="font-size:31px;letter-spacing:-1px">One week at a time.</div><p>You skipped the amounts. Start with a balance snapshot, then add planned income and expenses when you are ready.</p></div>`;
-  return `<section class="result-layout fade-in"><div class="result-heading"><div class="result-check">${icon('check')}</div><span class="eyebrow">YOUR PERSONALISED STARTING POINT</span><h1>${plan.name}</h1><p>${plan.line}</p></div><div class="result-grid"><div class="plan-card"><h2>Your next three small steps</h2><p class="plan-why">${plan.why}</p>${plan.steps.map((step,i)=>`<div class="plan-step"><span class="step-number">${i+1}</span><div><small>${step.when}</small><h3>${step.title}</h3><p>${step.body}</p></div></div>`).join('')}</div><div>${amountPanel}<div class="store-card"><div class="store-brand"><img src="/assets/app-icon.webp" alt=""><div><b>Weekly Finances</b><small>Weekly money planning for iPhone</small></div></div><p>Bring this routine into your week. Track balances, plan recurring expenses and look ahead in one place.</p><a class="primary" id="app-store-link" href="${storeUrl(market,campaignUrlForVisit(params,config.appStoreCampaignUrl))}" target="_blank" rel="noopener noreferrer">${apple}Get Weekly Finances ${icon('arrow')}</a>${appOpenPanel()}<p class="price-note">Free to download · Optional Premium subscription.</p><p class="price-note">${market==='US'?'US App Store lists $1.99/month or $19.99/year. Prices and terms shown by Apple at purchase apply.':'Local availability, prices and subscription terms are shown in your App Store.'}</p><p class="price-note">Your quiz answers do not transfer to the app. Set up your plan after installing.</p></div></div></div><div class="result-foot"><button class="text-button" id="start-again">Start again</button><p>A suggested routine based on your answers, not a financial assessment. Estimates use the figures you entered. Results are not guaranteed.</p></div></section>`;
+  return `<section class="result-layout fade-in"><div class="result-heading"><div class="result-check">${icon('check')}</div><span class="eyebrow">YOUR PERSONALISED STARTING POINT</span><h1>${plan.name}</h1><p>${plan.line}</p></div><div class="result-grid"><div class="plan-card"><h2>Your next three small steps</h2><p class="plan-why">${plan.why}</p>${plan.steps.map((step,i)=>`<div class="plan-step"><span class="step-number">${i+1}</span><div><small>${step.when}</small><h3>${step.title}</h3><p>${step.body}</p></div></div>`).join('')}</div><div>${amountPanel}<div class="store-card"><div class="store-brand"><img src="/assets/app-icon.webp" alt=""><div><b>Weekly Finances</b><small>Weekly money planning for iPhone</small></div></div><p>Bring this routine into your week. Track balances, plan recurring expenses and look ahead in one place.</p><a class="primary" id="app-store-link" href="${installUrl()}" rel="noopener noreferrer">${apple}Get Weekly Finances ${icon('arrow')}</a>${appOpenPanel()}<p class="price-note">Free to download · Optional Premium subscription.</p><p class="price-note">${market==='US'?'US App Store lists $1.99/month or $19.99/year. Prices and terms shown by Apple at purchase apply.':'Local availability, prices and subscription terms are shown in your App Store.'}</p><p class="price-note">Your quiz answers do not transfer to the app. Set up your plan after installing.</p></div></div></div><div class="result-foot"><button class="text-button" id="start-again">Start again</button><p>A suggested routine based on your answers, not a financial assessment. Estimates use the figures you entered. Results are not guaranteed.</p></div></section>`;
 }
 
 function bindQuestion(index) {
@@ -363,14 +367,14 @@ function render() {
   else if (screen==='result'||screen==='resume') {
     main.innerHTML=screen==='result'?resultMarkup():resumeMarkup();
     bindAppOpenLink();
-    $('#app-store-link').onclick=()=>{track('app_store_click',undefined,undefined,screen==='resume'?'resume_card':'result_card');appInstallDismissed=true;syncAppInstallBanner();};
+    $('#app-store-link').onclick=event=>{event.currentTarget.href=installUrl();track('app_store_click',undefined,undefined,screen==='resume'?'resume_card':'result_card');appInstallDismissed=true;syncAppInstallBanner();};
     $('#start-again').onclick=()=>{resetAppHandoff();answers={};numberDraft={};insightState={guess:null,period:'weekly',stepOpen:false};navigate('home');};
   } else {main.innerHTML=questionMarkup(screen);bindQuestion(screen);track('quiz_step_view',screen);}
   syncAppInstallBanner();
 }
 
 $('#dismiss-app-install').onclick=()=>{appInstallDismissed=true;syncAppInstallBanner();main.focus({preventScroll:true});};
-$('#app-install-link').onclick=()=>{track('app_store_click',undefined,undefined,'result_banner');appInstallDismissed=true;syncAppInstallBanner();};
+$('#app-install-link').onclick=event=>{event.currentTarget.href=installUrl();track('app_store_click',undefined,undefined,'result_banner');appInstallDismissed=true;syncAppInstallBanner();};
 window.addEventListener('resize',syncAppInstallBanner);
 $('#market').value=market;
 $('#market').onchange=e=>{resetAppHandoff();market=e.target.value;answers={};numberDraft={};insightState={guess:null,period:'weekly',stepOpen:false};const url=new URL(location.href);url.searchParams.set('market',market);history.replaceState({quizScreen:'home'},'',url);render();};
