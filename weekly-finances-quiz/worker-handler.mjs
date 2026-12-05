@@ -1,5 +1,6 @@
 import { verifyCaptcha } from './captcha.mjs';
 import { appleNotification } from './payments/handler.mjs';
+import { appsFlyerPush,validPushSecret } from './payments/appsflyer.mjs';
 import { ATTRIBUTION_WINDOW_MS,createAttribution,validAttribution } from './payments/ledger.mjs';
 import { smartAppBannerContent } from './dist/quiz-model.mjs';
 
@@ -32,6 +33,7 @@ export function createHandler({html,csp,verify=verifyCaptcha}) {
   return async function handle(request,env) {
     const url=new URL(request.url);
     if(url.origin!==env.PUBLIC_ORIGIN)return json(403,{ok:false,error:'This host is not allowed.'});
+    if(url.pathname==='/api/appsflyer/events')return appsFlyerPush(request,env);
     if(url.pathname==='/api/apple/notifications/production')return appleNotification(request,env,'Production');
     if(url.pathname==='/api/apple/notifications/sandbox')return appleNotification(request,env,'Sandbox');
     if(url.pathname==='/api/config'&&request.method==='GET')return json(200,{
@@ -41,6 +43,7 @@ export function createHandler({html,csp,verify=verifyCaptcha}) {
       metricaId:/^\d+$/.test(env.METRICA_COUNTER_ID||'')?Number(env.METRICA_COUNTER_ID):null,
       appStoreCampaignUrl:env.APP_STORE_CAMPAIGN_URL||'',
       paymentAttributionReady:env.PAYMENT_ATTRIBUTION_ENABLED==='1'&&Boolean(env.PAYMENTS_DB),
+      appsFlyerPaymentsReady:env.APPSFLYER_PAYMENTS_ENABLED==='1'&&Boolean(env.PAYMENTS_DB)&&validPushSecret(env.APPSFLYER_PUSH_SECRET),
     });
     if(url.pathname==='/api/complete'&&request.method==='POST'){
       if(request.headers.get('Origin')!==env.PUBLIC_ORIGIN)return json(403,{ok:false,error:'This request is not allowed.'});
