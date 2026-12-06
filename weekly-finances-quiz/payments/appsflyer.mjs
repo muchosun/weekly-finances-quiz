@@ -43,8 +43,23 @@ export async function recordAppsFlyerPurchase(db,t) {
     .bind(t.environment,t.transactionId,t.originalTransactionId,t.appAccountToken,t.productId,t.price,t.currency,t.purchaseDate,t.initialPaid,t.receivedAt,'appsflyer_storekit_client').run();
 }
 
-export async function queueAppsFlyerFirstPayments(db,now=Date.now(),environment='Production') {
+export async function queueAppsFlyerPayments(db,now=Date.now(),environment='Production') {
   const table=conversionTable(environment);
+  if(environment==='Sandbox'){
+    // QA counts each paid test transaction, including non-initial purchases.
+    // The transaction's UUID/time window and cross-source deduplication still apply.
+    await db.prepare(`INSERT OR IGNORE INTO ${table}
+      (subject_key,app_account_token,transaction_id,purchase_date,price_milliunits,currency,updated_at)
+      SELECT 'sandbox:'||t.transaction_id,t.app_account_token,t.transaction_id,t.purchase_date,t.price_milliunits,t.currency,?
+      FROM appsflyer_purchases t JOIN payment_attribution a USING(app_account_token)
+      WHERE t.environment=? AND a.created_at<=t.purchase_date
+        AND a.expires_at>=? AND a.expires_at>=t.purchase_date AND t.purchase_date<=?
+        AND NOT EXISTS (SELECT 1 FROM apple_transactions p WHERE p.environment=t.environment
+          AND (p.app_account_token=t.app_account_token OR p.original_transaction_id=t.original_transaction_id)
+          AND p.revoked=1)
+      ORDER BY t.purchase_date,t.transaction_id`).bind(now,environment,now,now).run();
+    return;
+  }
   await db.prepare(`INSERT OR IGNORE INTO ${table}
     (subject_key,app_account_token,transaction_id,purchase_date,price_milliunits,currency,updated_at)
     SELECT 'anon:'||t.app_account_token,t.app_account_token,t.transaction_id,t.purchase_date,t.price_milliunits,t.currency,?

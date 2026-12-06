@@ -1,5 +1,5 @@
 import { claimConversion, attributionFor, queueFirstPayments, conversionTable } from './ledger.mjs';
-import { queueAppsFlyerFirstPayments } from './appsflyer.mjs';
+import { queueAppsFlyerPayments } from './appsflyer.mjs';
 
 export const PAYMENT_GOAL='app_first_payment';
 export const SANDBOX_PAYMENT_GOAL='qa_testflight_payment';
@@ -21,7 +21,7 @@ export async function flushPayments(env,{fetcher=fetch,now=Date.now(),environmen
   const db=env.PAYMENTS_DB;
   if(!db)return {enabled:false};
   await queueFirstPayments(db,now,environment);
-  await queueAppsFlyerFirstPayments(db,now,environment);
+  await queueAppsFlyerPayments(db,now,environment);
   // A lost HTTP response must not automatically create a duplicate conversion.
   await db.prepare(`UPDATE ${table} SET state='uncertain' WHERE state='sending' AND updated_at<?`).bind(now-300000).run();
   if((!sandbox&&env.PAYMENT_EXPORT_ENABLED!=='1')||!env.METRICA_OAUTH_TOKEN)return {enabled:false};

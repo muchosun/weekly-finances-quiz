@@ -7,7 +7,9 @@ The receiver uses the token on the actual transaction, never the latest quiz vis
 
 ## Cloudflare and AppsFlyer setup
 
-1. Apply `0003_appsflyer_purchases.sql` to the existing payments D1 database.
+1. Apply `0003_appsflyer_purchases.sql` and then `0004_sandbox_transaction_conversions.sql`
+   to an existing payments D1 database. The latter preserves QA delivery state
+   while allowing multiple distinct test transactions for one quiz UUID.
 2. Deploy the Worker with `APPSFLYER_PAYMENTS_ENABLED=1`; preserve current bindings,
    Turnstile and Metrica secrets. Without the new push secret the receiver returns 503.
 3. The owner enters `APPSFLYER_PUSH_SECRET` directly in Cloudflare Secrets: a random
@@ -48,13 +50,22 @@ normalized fields in `appsflyer_purchases` with source `appsflyer_storekit_clien
 and discards raw postbacks, device IDs and network attribution. This is a report
 from an on-device StoreKit-verified purchase, **not server-side Apple JWS validation**.
 Signed Apple notifications remain a separate ledger and retain their existing
-verification path. Both sources share conversion uniqueness by transaction/UUID.
+verification path. Both sources share conversion uniqueness by transaction.
+Production additionally allows only one first payment per quiz UUID.
 
-Unmatched purchases remain unattributed. Restores, unknown renewals, zero-priced
+Unmatched purchases remain unattributed. In Production, restores, unknown renewals, zero-priced
 trials and subscriptions already purchased before this integration do not create
 a new first-payment conversion. Trial-to-paid and refund handling still depend
 on the existing signed Apple notification path; this SDK event is not a full
 subscription lifecycle replacement.
+
+For `qa_testflight_payment` only, every accepted, linked Sandbox AppsFlyer purchase
+can be exported, even when `wf_initial_purchase` is false or the transaction ID
+differs from the original transaction ID. Distinct test transactions may reuse
+the same quiz UUID; repeated delivery of the same transaction is ignored. Existing
+accepted purchases are picked up by cron without resending the app event. The
+UUID/time window, positive price, user-initiated StoreKit metadata, refund veto
+and no-revenue export checks remain in place. Production rules are unchanged.
 
 ## Verification
 
@@ -63,7 +74,7 @@ Build the companion iOS changes, publish a new TestFlight build, then:
 1. Start a fresh QA quiz visit in Safari; complete it and follow its OneLink.
 2. Confirm that the app received the same UUID. An unlinked TestFlight **Open**
    button alone does not prove deferred attribution.
-3. With a fresh sandbox purchase history, perform the first paid test subscription.
+3. Perform a paid test subscription; a fresh sandbox purchase history is not required.
 4. Check `af_purchase` in AppsFlyer, its accepted normalized D1 row and matching
    `sandbox_payment_conversions` row. Do not publish UUIDs, IDs or receipts.
 5. After cron and Metrica processing, verify `qa_testflight_payment` in counter

@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS payment_conversions (
    uniqueness constraints or add production purchase revenue. */
 CREATE TABLE IF NOT EXISTS sandbox_payment_conversions (
   subject_key TEXT PRIMARY KEY,
-  app_account_token TEXT NOT NULL UNIQUE,
+  app_account_token TEXT NOT NULL,
   transaction_id TEXT NOT NULL UNIQUE,
   purchase_date INTEGER NOT NULL,
   price_milliunits INTEGER NOT NULL,
