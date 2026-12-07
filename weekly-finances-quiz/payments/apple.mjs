@@ -41,5 +41,7 @@ export function normalizeTransaction(notification,t,environment,now=Date.now()) 
     initialPaid:Number(initial),freeTrial:Number(owned&&price===0&&t.offerDiscountType==='FREE_TRIAL'),
     renewal:Number(owned&&notification.notificationType==='DID_RENEW'),
     revoked:Number(Boolean(t.revocationDate)||['REFUND','REVOKE'].includes(notification.notificationType)),receivedAt:now,
+    owned:Number(owned),
+    expiresDate:Number.isSafeInteger(t.expiresDate)&&t.expiresDate>t.purchaseDate?t.expiresDate:null,
   };
 }

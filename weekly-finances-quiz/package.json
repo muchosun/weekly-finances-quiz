@@ -10,7 +10,8 @@
     "build:pages": "node scripts/build-preview.mjs --pages",
     "build:worker": "node scripts/build-preview.mjs --worker",
     "build:deploy": "npm run build:worker && node scripts/bundle-worker.mjs",
-    "test:worker": "npm run build:deploy && node scripts/smoke-worker.mjs"
+    "test:worker": "npm run build:deploy && node scripts/smoke-worker.mjs",
+    "report:payments": "node scripts/payment-report.mjs"
   },
   "engines": {
     "node": ">=22"

@@ -24,13 +24,18 @@ export async function createAttribution(db,data,now=Date.now()) {
 
 export async function recordNotification(db,n,t,environment,now=Date.now()) {
   const statements=[db.prepare('INSERT OR IGNORE INTO apple_notifications VALUES (?, ?, ?, ?)').bind(environment,n.notificationUUID,n.notificationType,now)];
-  if(t)statements.push(db.prepare(`INSERT INTO apple_transactions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  if(t)statements.push(db.prepare(`INSERT INTO apple_transactions
+    (environment,transaction_id,original_transaction_id,app_transaction_id,app_account_token,product_id,
+      price_milliunits,currency,purchase_date,original_purchase_date,initial_paid,free_trial,renewal,revoked,received_at,owned,expires_date)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(environment,transaction_id) DO UPDATE SET
       revoked=MAX(apple_transactions.revoked,excluded.revoked),
       initial_paid=MAX(apple_transactions.initial_paid,excluded.initial_paid),
       free_trial=MAX(apple_transactions.free_trial,excluded.free_trial),
-      renewal=MAX(apple_transactions.renewal,excluded.renewal)`)
-    .bind(t.environment,t.transactionId,t.originalTransactionId,t.appTransactionId,t.appAccountToken,t.productId,t.price,t.currency,t.purchaseDate,t.originalPurchaseDate,t.initialPaid,t.freeTrial,t.renewal,t.revoked,t.receivedAt));
+      renewal=MAX(apple_transactions.renewal,excluded.renewal),
+      owned=COALESCE(excluded.owned,apple_transactions.owned),
+      expires_date=COALESCE(excluded.expires_date,apple_transactions.expires_date)`)
+    .bind(t.environment,t.transactionId,t.originalTransactionId,t.appTransactionId,t.appAccountToken,t.productId,t.price,t.currency,t.purchaseDate,t.originalPurchaseDate,t.initialPaid,t.freeTrial,t.renewal,t.revoked,t.receivedAt,t.owned??null,t.expiresDate??null));
   await db.batch(statements);
   await queueFirstPayments(db,now);
 }

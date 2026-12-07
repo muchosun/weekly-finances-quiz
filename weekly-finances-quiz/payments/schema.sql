@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS apple_transactions (
   renewal INTEGER NOT NULL DEFAULT 0,
   revoked INTEGER NOT NULL DEFAULT 0,
   received_at INTEGER NOT NULL,
+  owned INTEGER CHECK (owned IN (0,1)),
+  expires_date INTEGER,
   PRIMARY KEY (environment, transaction_id)
 );
 CREATE INDEX IF NOT EXISTS apple_customer_transactions ON apple_transactions(environment, app_account_token, purchase_date);
